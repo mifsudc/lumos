@@ -7,7 +7,7 @@ import type {
   TopologyConfig,
 } from "../index.ts";
 
-export type PresetControllerKind = "mock" | "mutation-lamps";
+export type PresetControllerKind = "frequency-bands" | "mock" | "mutation-lamps";
 
 export type LightSculpturePreset = {
   schemaVersion: 1;
@@ -110,7 +110,7 @@ const readController = (
   const record = asRecord(value, "controller");
   const kind = readString(record.kind, "controller.kind");
 
-  if (kind !== "mock" && kind !== "mutation-lamps") {
+  if (kind !== "mock" && kind !== "mutation-lamps" && kind !== "frequency-bands") {
     throw new Error(`Unsupported controller kind: ${kind}`);
   }
 

@@ -15,6 +15,8 @@ installation's base colour.
    - Track per-node phase: `low`, `rising`, `high`, `decaying`.
    - Track per-node energy in `[0, 1]`.
    - Track per-node spark colour, falling back to `baseColour`.
+   - Track per-node rise colour, so mutated sparks tween from the current
+     displayed low colour into their event colour while rising.
    - Track per-node return colour, so decaying nodes fade toward the base
      colour chosen when they were sparked rather than whatever global base
      colour is current later.
@@ -40,7 +42,10 @@ installation's base colour.
 
 4. Low-to-high transition
    - Apply `lowToHighRate` while a spark is rising.
+   - Blend colour from the node's stored rise colour toward the event spark
+     colour as energy rises.
    - Move to `high` when energy reaches `1`.
+   - Hold in `high` for `decayDelayTicks` controller steps before decay starts.
    - Render high nodes with stronger intensity and their spark colour.
 
 5. Propagation
@@ -68,7 +73,8 @@ installation's base colour.
      set global `baseColour` to the event's planned base colour.
 
 8. Visualiser controls
-   - Keep current controls: spark, spread, mutate, rise, base, decay, low.
+   - Keep current controls: spark, spread, mutate, rise, base, delay, decay,
+     low.
    - Add `sparkHueMode`: `global` or `bounded-drift`.
    - Add `whiteMutationRate` for the special-case white mutation roll.
    - Candidate additions: high hold time, mutation hue range, max active sparks.
@@ -81,6 +87,7 @@ installation's base colour.
    - Spark hue mutation test.
    - Base hue mutation test.
    - Decay-to-low test.
+   - High-state decay delay test.
 
 ## Decisions
 

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import {
   buildRgbFrame,
+  createFrequencyBandsController,
   createLightField,
   createMutationLampsController,
   createMockController,
@@ -10,6 +11,7 @@ import {
   type LightController,
   type NeighbourConfig,
   type RgbFrame,
+  type SignalSnapshot,
   type ThemeConfig,
   type TopologyConfig,
 } from "../../index.ts";
@@ -29,6 +31,7 @@ const maxEventLogEntries = 48;
 export const useVisualiserSimulation = (
   settings: VisualiserSettings,
   isPlaying: boolean,
+  signals: SignalSnapshot = {},
 ) => {
   const [frameNumber, setFrameNumber] = useState(0);
   const [controllerFrame, setControllerFrame] = useState<ControllerFrame>({
@@ -39,6 +42,7 @@ export const useVisualiserSimulation = (
   const controllerRef = useRef<LightController | null>(null);
   const eventSequenceRef = useRef(0);
   const lastTimeRef = useRef<number>(performance.now());
+  const signalsRef = useRef<SignalSnapshot>(signals);
   const stepAccumulatorRef = useRef(0);
 
   const topology = useMemo<TopologyConfig>(() => {
@@ -118,6 +122,10 @@ export const useVisualiserSimulation = (
     );
   };
 
+  useEffect(() => {
+    signalsRef.current = signals;
+  }, [signals]);
+
   const initialiseController = () => {
     try {
       const controller = createController(settings.controllerKind);
@@ -132,7 +140,7 @@ export const useVisualiserSimulation = (
         timeMs: 0,
         deltaMs: 0,
         frameNumber: 0,
-        signals: {},
+        signals: signalsRef.current,
         params: controllerParamsFromSettings(settings),
       });
 
@@ -171,14 +179,17 @@ export const useVisualiserSimulation = (
       const controller = controllerRef.current;
 
       if (controller) {
-        if (settings.controllerKind === "mock") {
+        if (
+          settings.controllerKind === "mock" ||
+          settings.controllerKind === "frequency-bands"
+        ) {
           const nextFrameNumber = frameNumber + 1;
           try {
             const nextFrame = controller.update({
               timeMs,
               deltaMs,
               frameNumber: nextFrameNumber,
-              signals: {},
+              signals: signalsRef.current,
               params: controllerParamsFromSettings(settings),
             });
 
@@ -204,7 +215,7 @@ export const useVisualiserSimulation = (
                   timeMs,
                   deltaMs,
                   frameNumber: nextFrameNumber,
-                  signals: {},
+                  signals: signalsRef.current,
                   params: controllerParamsFromSettings(settings),
                 });
 
@@ -243,11 +254,11 @@ export const useVisualiserSimulation = (
     try {
       const nextFrame = controller.update({
         timeMs,
-        deltaMs: 16,
-        frameNumber: nextFrameNumber,
-        signals: {},
-        params: controllerParamsFromSettings(settings),
-      });
+      deltaMs: 16,
+      frameNumber: nextFrameNumber,
+      signals: signalsRef.current,
+      params: controllerParamsFromSettings(settings),
+    });
 
       setFrameNumber(nextFrameNumber);
       setControllerFrame(nextFrame);
@@ -291,6 +302,10 @@ const createLogEntries = (
 const createController = (controllerKind: VisualiserSettings["controllerKind"]) => {
   if (controllerKind === "mock") {
     return createMockController();
+  }
+
+  if (controllerKind === "frequency-bands") {
+    return createFrequencyBandsController();
   }
 
   return createMutationLampsController();

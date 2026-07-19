@@ -1,4 +1,4 @@
-# Light Sculpture
+# Lumos
 
 Modular lighting artwork software for addressable fibre and LED installations.
 

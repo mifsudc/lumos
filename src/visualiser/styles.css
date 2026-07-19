@@ -148,6 +148,57 @@ button {
   gap: 8px;
 }
 
+.audio-source-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.audio-source-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 38px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--button-bg);
+  color: var(--text-strong);
+  padding: 0 12px;
+}
+
+.audio-source-button:hover {
+  border-color: var(--accent-hover);
+}
+
+.audio-source-name {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+
+.audio-source-name span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.audio-player {
+  width: 100%;
+  min-width: 0;
+}
+
+.audio-error {
+  margin: 0;
+  border-radius: 7px;
+  background: var(--problem-bg);
+  color: var(--problem-text);
+  padding: 7px 10px;
+  font-size: 0.86rem;
+}
+
 .icon-button {
   display: inline-grid;
   width: 38px;

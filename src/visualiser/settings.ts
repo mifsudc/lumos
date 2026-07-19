@@ -1,7 +1,9 @@
 import type { BoundaryMode, LightSculpturePreset } from "../index.ts";
 
 export type TopologyKind = "line1d" | "matrix3d";
-export type ControllerKind = "mock" | "mutation-lamps";
+export type ControllerKind = "frequency-bands" | "mock" | "mutation-lamps";
+export type FrequencyScale = "log" | "linear";
+export type MockBehaviour = "static-gradient" | "pulse" | "chase-wave";
 export type SparkHueMode = "global" | "bounded-drift";
 export type UiThemeMode = "light" | "dark";
 
@@ -10,8 +12,15 @@ export type VisualiserSettings = {
   lineLength: number;
   cubeSize: number;
   controllerKind: ControllerKind;
+  mockBehaviour: MockBehaviour;
   boundary: BoundaryMode;
   speed: number;
+  frequencyFloor: number;
+  frequencyGain: number;
+  frequencyScale: FrequencyScale;
+  frequencySmoothing: number;
+  maxFrequencyHz: number;
+  minFrequencyHz: number;
   seed: number;
   sparkChance: number;
   sparkHueMode: SparkHueMode;
@@ -20,6 +29,7 @@ export type VisualiserSettings = {
   whiteMutationRate: number;
   lowToHighRate: number;
   baseColourMutationRate: number;
+  decayDelayTicks: number;
   highToLowDecayRate: number;
   lowIntensity: number;
   brightnessScale: number;
@@ -32,17 +42,25 @@ export const defaultSettings: VisualiserSettings = {
   lineLength: 10,
   cubeSize: 4,
   controllerKind: "mock",
+  mockBehaviour: "chase-wave",
   boundary: "wrap",
   speed: 1,
+  frequencyFloor: 0.02,
+  frequencyGain: 1.5,
+  frequencyScale: "log",
+  frequencySmoothing: 0.35,
+  maxFrequencyHz: 12_000,
+  minFrequencyHz: 60,
   seed: 1,
   sparkChance: 0.025,
-  sparkHueMode: "bounded-drift",
+  sparkHueMode: "global",
   sparkPropagationRate: 0.5,
   sparkMutationRate: 0.5,
   whiteMutationRate: 0.1,
   lowToHighRate: 0.5,
   baseColourMutationRate: 0.25,
-  highToLowDecayRate: 0.001,
+  decayDelayTicks: 0,
+  highToLowDecayRate: 0.01,
   lowIntensity: 0.5,
   brightnessScale: 1,
   baseHue: 205,
@@ -50,7 +68,15 @@ export const defaultSettings: VisualiserSettings = {
 };
 
 export const controllerLabel = (controllerKind: ControllerKind): string => {
-  return controllerKind === "mock" ? "Mock" : "Resonating Lamps";
+  if (controllerKind === "mock") {
+    return "Mock";
+  }
+
+  if (controllerKind === "frequency-bands") {
+    return "Frequency Bands";
+  }
+
+  return "Resonating Lamps";
 };
 
 export const topologyLabel = (topologyKind: TopologyKind): string => {
@@ -125,8 +151,30 @@ export const visualiserSettingsFromPreset = (
     lineLength: topologyKind === "line1d" ? preset.topology.length : 10,
     cubeSize: topologyKind === "matrix3d" ? preset.topology.width : 4,
     controllerKind: preset.controller.kind,
+    mockBehaviour: readMockBehaviour(preset.controller.params.behaviour),
     boundary: preset.neighbours.boundary,
     speed: readNumberParam(preset.controller.params.speed, 1),
+    frequencyFloor: readNumberParam(
+      preset.controller.params.frequencyFloor,
+      defaultSettings.frequencyFloor,
+    ),
+    frequencyGain: readNumberParam(
+      preset.controller.params.frequencyGain,
+      defaultSettings.frequencyGain,
+    ),
+    frequencyScale: readFrequencyScale(preset.controller.params.frequencyScale),
+    frequencySmoothing: readNumberParam(
+      preset.controller.params.frequencySmoothing,
+      defaultSettings.frequencySmoothing,
+    ),
+    maxFrequencyHz: readNumberParam(
+      preset.controller.params.maxFrequencyHz,
+      defaultSettings.maxFrequencyHz,
+    ),
+    minFrequencyHz: readNumberParam(
+      preset.controller.params.minFrequencyHz,
+      defaultSettings.minFrequencyHz,
+    ),
     seed: readNumberParam(preset.controller.params.seed, defaultSettings.seed),
     sparkChance: readNumberParam(
       preset.controller.params.sparkChance,
@@ -153,6 +201,10 @@ export const visualiserSettingsFromPreset = (
       preset.controller.params.baseColourMutationRate,
       defaultSettings.baseColourMutationRate,
     ),
+    decayDelayTicks: readIntegerParam(
+      preset.controller.params.decayDelayTicks,
+      defaultSettings.decayDelayTicks,
+    ),
     highToLowDecayRate: readNumberParam(
       preset.controller.params.highToLowDecayRate,
       defaultSettings.highToLowDecayRate,
@@ -174,9 +226,20 @@ export const controllerParamsFromSettings = (
 ): Record<string, unknown> => {
   if (settings.controllerKind === "mock") {
     return {
-      behaviour: "chase-wave",
+      behaviour: settings.mockBehaviour,
       speed: settings.speed,
       intensity: 1,
+    };
+  }
+
+  if (settings.controllerKind === "frequency-bands") {
+    return {
+      frequencyFloor: settings.frequencyFloor,
+      frequencyGain: settings.frequencyGain,
+      frequencyScale: settings.frequencyScale,
+      frequencySmoothing: settings.frequencySmoothing,
+      maxFrequencyHz: settings.maxFrequencyHz,
+      minFrequencyHz: settings.minFrequencyHz,
     };
   }
 
@@ -190,6 +253,7 @@ export const controllerParamsFromSettings = (
     whiteMutationRate: settings.whiteMutationRate,
     lowToHighRate: settings.lowToHighRate,
     baseColourMutationRate: settings.baseColourMutationRate,
+    decayDelayTicks: settings.decayDelayTicks,
     highToLowDecayRate: settings.highToLowDecayRate,
     lowIntensity: settings.lowIntensity,
   };
@@ -197,6 +261,28 @@ export const controllerParamsFromSettings = (
 
 const readNumberParam = (value: unknown, fallback: number): number => {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+};
+
+const readIntegerParam = (value: unknown, fallback: number): number => {
+  return typeof value === "number" && Number.isInteger(value) ? value : fallback;
+};
+
+const readMockBehaviour = (value: unknown): MockBehaviour => {
+  if (
+    value === "static-gradient" ||
+    value === "pulse" ||
+    value === "chase-wave"
+  ) {
+    return value;
+  }
+
+  return defaultSettings.mockBehaviour;
+};
+
+const readFrequencyScale = (value: unknown): FrequencyScale => {
+  return value === "log" || value === "linear"
+    ? value
+    : defaultSettings.frequencyScale;
 };
 
 const readSparkHueMode = (value: unknown): SparkHueMode => {

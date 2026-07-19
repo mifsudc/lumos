@@ -17,13 +17,14 @@ controller:
     seed: 1
     baseHue: 205
     sparkChance: 0.025
-    sparkHueMode: bounded-drift
+    sparkHueMode: global
     sparkPropagationRate: 0.5
     sparkMutationRate: 0.5
     whiteMutationRate: 0.1
     lowToHighRate: 0.5
     baseColourMutationRate: 0.25
-    highToLowDecayRate: 0.001
+    decayDelayTicks: 0
+    highToLowDecayRate: 0.01
     lowIntensity: 0.5
 
 theme:

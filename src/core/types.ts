@@ -118,6 +118,10 @@ export type RgbFrame = {
 };
 
 export type SignalSnapshot = {
+  audioSpectrum?: {
+    amplitudes: readonly number[];
+    binWidthHz: number;
+  };
   time?: {
     timeMs: number;
     frameNumber: number;

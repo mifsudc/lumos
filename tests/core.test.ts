@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  createFrequencyBands,
+  createFrequencyBandsController,
   createLightField,
   createMutationLampsController,
   createMockController,
@@ -152,6 +154,111 @@ describe("mock controller", () => {
       { nodeId: "node-1", value: 0.5, intensity: 0.75 },
       { nodeId: "node-2", value: 1, intensity: 0.75 },
     ]);
+  });
+});
+
+describe("frequency bands controller", () => {
+  it("splits linear frequency ranges into equal-width bands", () => {
+    assert.deepEqual(
+      createFrequencyBands(4, {
+        minFrequencyHz: 100,
+        maxFrequencyHz: 500,
+        scale: "linear",
+      }),
+      [
+        { startHz: 100, endHz: 200 },
+        { startHz: 200, endHz: 300 },
+        { startHz: 300, endHz: 400 },
+        { startHz: 400, endHz: 500 },
+      ],
+    );
+  });
+
+  it("splits log frequency ranges into multiplicative bands", () => {
+    const bands = createFrequencyBands(2, {
+      minFrequencyHz: 100,
+      maxFrequencyHz: 10_000,
+      scale: "log",
+    });
+
+    assert.equal(Math.round(bands[0]?.startHz ?? 0), 100);
+    assert.equal(Math.round(bands[0]?.endHz ?? 0), 1_000);
+    assert.equal(Math.round(bands[1]?.startHz ?? 0), 1_000);
+    assert.equal(Math.round(bands[1]?.endHz ?? 0), 10_000);
+  });
+
+  it("maps averaged band amplitudes onto node intensity", () => {
+    const field = createLightField({ kind: "line1d", length: 2 });
+    const controller = createFrequencyBandsController();
+
+    controller.initialise({
+      field,
+      getNeighbours: () => [],
+      seed: 1,
+    });
+
+    const frame = controller.update({
+      timeMs: 0,
+      deltaMs: 16,
+      frameNumber: 0,
+      signals: {
+        audioSpectrum: {
+          amplitudes: [0.2, 0.4, 0.6, 0.8],
+          binWidthHz: 100,
+        },
+      },
+      params: {
+        frequencyFloor: 0,
+        frequencyGain: 1,
+        frequencyScale: "linear",
+        frequencySmoothing: 0,
+        minFrequencyHz: 0,
+        maxFrequencyHz: 400,
+      },
+    });
+
+    assert.deepEqual(frame.nodes, [
+      {
+        hueBias: 0,
+        intensity: 0.30000000000000004,
+        nodeId: "node-0",
+        state: 0.30000000000000004,
+        value: 0,
+      },
+      {
+        hueBias: 0,
+        intensity: 0.7,
+        nodeId: "node-1",
+        state: 0.7,
+        value: 1,
+      },
+    ]);
+  });
+
+  it("renders silence when no audio spectrum is present", () => {
+    const field = createLightField({ kind: "line1d", length: 2 });
+    const controller = createFrequencyBandsController();
+
+    controller.initialise({
+      field,
+      getNeighbours: () => [],
+      seed: 1,
+    });
+
+    const frame = controller.update({
+      timeMs: 0,
+      deltaMs: 16,
+      frameNumber: 0,
+      signals: {},
+      params: {
+        frequencySmoothing: 0,
+      },
+    });
+
+    assert.deepEqual(
+      frame.nodes.map((node) => node.intensity),
+      [0, 0],
+    );
   });
 });
 
@@ -506,6 +613,110 @@ describe("mutation lamps controller", () => {
         nodeId: "node-0",
       },
     ]);
+  });
+
+  it("blends rising mutated spark colour toward the target colour", () => {
+    const field = createLightField({ kind: "line1d", length: 1 });
+    const controller = createMutationLampsController();
+
+    controller.initialise({
+      field,
+      getNeighbours: () => [],
+      seed: 3,
+    });
+
+    const frame = controller.update({
+      timeMs: 0,
+      deltaMs: 16,
+      frameNumber: 0,
+      signals: {},
+      params: {
+        baseColourMutationRate: 0,
+        lowToHighRate: 0.5,
+        sparkChance: 1,
+        sparkHueMode: "global",
+        sparkMutationRate: 1,
+        sparkPropagationRate: 0,
+        whiteMutationRate: 0,
+      },
+    });
+    const targetColour = frame.events?.[0]?.kind === "spark-trigger-mutation"
+      ? frame.events[0].hsl
+      : undefined;
+    const nodeColour = frame.nodes[0]?.hsl;
+
+    assert.equal(frame.nodes[0]?.state, 1);
+    assert.equal(frame.nodes[0]?.value, 0.5);
+    assert.ok(targetColour);
+    assert.ok(nodeColour);
+    assert.notDeepEqual(nodeColour, targetColour);
+    assert.ok(nodeColour.s > 0);
+    assert.ok(nodeColour.s < targetColour.s);
+    assert.ok(nodeColour.l < 1);
+    assert.ok(nodeColour.l > targetColour.l);
+  });
+
+  it("holds high nodes before beginning decay", () => {
+    const field = createLightField({ kind: "line1d", length: 1 });
+    const controller = createMutationLampsController();
+
+    controller.initialise({
+      field,
+      getNeighbours: () => [],
+      seed: 1,
+    });
+
+    const update = (frameNumber: number, sparkChance: number) =>
+      controller.update({
+        timeMs: frameNumber * 16,
+        deltaMs: 16,
+        frameNumber,
+        signals: {},
+        params: {
+          baseColourMutationRate: 0,
+          decayDelayTicks: 2,
+          highToLowDecayRate: 0.5,
+          lowIntensity: 0.25,
+          lowToHighRate: 1,
+          sparkChance,
+          sparkMutationRate: 0,
+          sparkPropagationRate: 0,
+        },
+      });
+
+    const sparkFrame = update(0, 1);
+    const firstHeldFrame = update(1, 0);
+    const secondHeldFrame = update(2, 0);
+    const decayingFrame = update(3, 0);
+
+    assert.deepEqual(
+      [
+        sparkFrame.nodes[0]?.state,
+        firstHeldFrame.nodes[0]?.state,
+        secondHeldFrame.nodes[0]?.state,
+        decayingFrame.nodes[0]?.state,
+      ],
+      [2, 2, 2, 3],
+    );
+    assert.deepEqual(
+      [
+        sparkFrame.nodes[0]?.value,
+        firstHeldFrame.nodes[0]?.value,
+        secondHeldFrame.nodes[0]?.value,
+        decayingFrame.nodes[0]?.value,
+      ],
+      [1, 1, 1, 0.5],
+    );
+    assert.deepEqual(
+      [
+        sparkFrame.nodes[0]?.intensity,
+        firstHeldFrame.nodes[0]?.intensity,
+        secondHeldFrame.nodes[0]?.intensity,
+        decayingFrame.nodes[0]?.intensity,
+      ],
+      [1, 1, 1, 0.625],
+    );
+    assert.equal(decayingFrame.nodes[0]?.value, 0.5);
   });
 
   it("keeps the event hue fixed after spark start", () => {

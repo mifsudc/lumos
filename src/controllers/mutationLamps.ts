@@ -13,10 +13,12 @@ type SparkHueMode = "global" | "bounded-drift";
 type LampPhase = "low" | "rising" | "high" | "decaying";
 
 type LampState = {
+  decayDelayTicksRemaining: number;
   energy: number;
   colour: HslColor;
   mutated: boolean;
   phase: LampPhase;
+  riseColour: HslColor;
   returnColour: HslColor;
 };
 
@@ -32,6 +34,7 @@ type SparkEvent = {
 type MutationParams = {
   baseColourMutationRate: number;
   baseHue: number;
+  decayDelayTicks: number;
   highToLowDecayRate: number;
   lowIntensity: number;
   lowToHighRate: number;
@@ -46,6 +49,7 @@ type MutationParams = {
 type PendingIgnition = {
   colour: HslColor;
   mutated: boolean;
+  riseColour: HslColor;
   returnColour: HslColor;
 };
 
@@ -142,6 +146,7 @@ export const createMutationLampsController = (): LightController => {
             {
               colour: activeEvent.colour,
               mutated: activeEvent.mutated,
+              riseColour: colourForFrame(targetState, baseColour),
               returnColour: activeEvent.returnColour,
             },
           );
@@ -199,7 +204,8 @@ const readMutationParams = (params: Record<string, unknown>): MutationParams => 
   return {
     baseColourMutationRate: clamp01(readNumber(params.baseColourMutationRate, 0.02)),
     baseHue: readNumber(params.baseHue, 205),
-    highToLowDecayRate: clamp01(readNumber(params.highToLowDecayRate, 0.001)),
+    decayDelayTicks: readNonNegativeInteger(params.decayDelayTicks, 0),
+    highToLowDecayRate: clamp01(readNumber(params.highToLowDecayRate, 0.01)),
     lowIntensity: clamp01(readNumber(params.lowIntensity, 0.12)),
     lowToHighRate: clamp01(readNumber(params.lowToHighRate, 0.7)),
     seed: readInteger(params.seed, 1),
@@ -225,6 +231,7 @@ const cloneStates = (states: Map<string, LampState>): Map<string, LampState> => 
       {
         ...state,
         colour: normaliseHsl(state.colour),
+        riseColour: normaliseHsl(state.riseColour),
         returnColour: normaliseHsl(state.returnColour),
       },
     ]),
@@ -269,12 +276,23 @@ const evolveState = (
     const energy = clamp01(state.energy + params.lowToHighRate);
     return {
       ...state,
+      decayDelayTicksRemaining:
+        energy >= 1 ? params.decayDelayTicks : state.decayDelayTicksRemaining,
       energy,
       phase: energy >= 1 ? "high" : "rising",
     };
   }
 
   if (state.phase === "high") {
+    if (state.decayDelayTicksRemaining > 0) {
+      return {
+        ...state,
+        decayDelayTicksRemaining: state.decayDelayTicksRemaining - 1,
+        energy: 1,
+        phase: "high",
+      };
+    }
+
     const energy = clamp01(1 - params.highToLowDecayRate);
 
     if (energy <= 0) {
@@ -431,6 +449,7 @@ const createIgnition = (
   return {
     colour: normaliseHsl(source.colour),
     mutated: source.mutated,
+    riseColour: normaliseHsl(source.riseColour),
     returnColour: normaliseHsl(source.returnColour),
   };
 };
@@ -444,10 +463,12 @@ const igniteNode = (
   const energy = clamp01(params.lowToHighRate);
 
   states.set(nodeId, {
+    decayDelayTicksRemaining: energy >= 1 ? params.decayDelayTicks : 0,
     energy,
     colour: ignition.colour,
     mutated: ignition.mutated,
     phase: energy >= 1 ? "high" : "rising",
+    riseColour: ignition.riseColour,
     returnColour: ignition.returnColour,
   });
 };
@@ -497,10 +518,12 @@ const phaseValue = (phase: LampPhase): number => {
 
 const lowState = (currentBaseColour: HslColor): LampState => {
   return {
+    decayDelayTicksRemaining: 0,
     energy: 0,
     colour: normaliseHsl(currentBaseColour),
     mutated: false,
     phase: "low",
+    riseColour: normaliseHsl(currentBaseColour),
     returnColour: normaliseHsl(currentBaseColour),
   };
 };
@@ -531,6 +554,10 @@ const colourForFrame = (
 
   if (state.phase === "decaying") {
     return interpolateColour(state.returnColour, state.colour, state.energy);
+  }
+
+  if (state.phase === "rising") {
+    return interpolateColour(state.riseColour, state.colour, state.energy);
   }
 
   return normaliseHsl(state.colour);
@@ -596,7 +623,7 @@ const randomItem = <Item>(
 const readSparkHueMode = (value: unknown): SparkHueMode => {
   return value === "global" || value === "bounded-drift"
     ? value
-    : "bounded-drift";
+    : "global";
 };
 
 const readInteger = (value: unknown, fallback: number): number => {
@@ -609,6 +636,10 @@ const readNumber = (value: unknown, fallback: number): number => {
 
 const readNonNegativeNumber = (value: unknown, fallback: number): number => {
   return Math.max(0, readNumber(value, fallback));
+};
+
+const readNonNegativeInteger = (value: unknown, fallback: number): number => {
+  return Math.max(0, Math.floor(readNumber(value, fallback)));
 };
 
 const clamp01 = (value: number): number => {

@@ -8,18 +8,31 @@ import {
   Sun,
   Upload,
 } from "lucide-react";
-import { useRef } from "react";
+import { useRef, type RefObject } from "react";
 import type { BoundaryMode } from "../../index.ts";
-import type { UiThemeMode, VisualiserSettings } from "../settings.ts";
+import type {
+  FrequencyScale,
+  MockBehaviour,
+  UiThemeMode,
+  VisualiserSettings,
+} from "../settings.ts";
+import { AudioSourceControl } from "./AudioSourceControl.tsx";
 import { Metric, NumberControl, SegmentedControl } from "./basicControls.tsx";
 
 export const ControlPanel = ({
+  audioElementRef,
+  audioError,
+  audioFileName,
+  audioUrl,
   frameNumber,
   isPlaying,
   nodeCount,
+  onAudioPlaybackStart,
+  onClearAudioFile,
   onReset,
   onExportPreset,
   onImportPreset,
+  onSelectAudioFile,
   onStep,
   onTogglePlayback,
   onToggleUiThemeMode,
@@ -27,12 +40,19 @@ export const ControlPanel = ({
   settings,
   uiThemeMode,
 }: {
+  audioElementRef: RefObject<HTMLAudioElement | null>;
+  audioError: string | null;
+  audioFileName: string | null;
+  audioUrl: string | null;
   frameNumber: number;
   isPlaying: boolean;
   nodeCount: number;
+  onAudioPlaybackStart: () => void;
+  onClearAudioFile: () => void;
   onReset: () => void;
   onExportPreset: () => void;
   onImportPreset: (file: File) => void;
+  onSelectAudioFile: (file: File) => void;
   onStep: () => void;
   onTogglePlayback: () => void;
   onToggleUiThemeMode: () => void;
@@ -49,7 +69,7 @@ export const ControlPanel = ({
     <aside className="control-panel">
       <header className="app-header">
         <div>
-          <h1>Light Sculpture</h1>
+          <h1>Lumos</h1>
           <p>{nodeCount} nodes</p>
         </div>
         <button
@@ -171,6 +191,7 @@ export const ControlPanel = ({
         options={[
           ["mock", "Mock"],
           ["mutation-lamps", "Resonating Lamps"],
+          ["frequency-bands", "Frequency"],
         ]}
         onChange={(value) => onUpdateSetting("controllerKind", value)}
       />
@@ -196,6 +217,75 @@ export const ControlPanel = ({
         value={settings.speed}
         onChange={(value) => onUpdateSetting("speed", value)}
       />
+      {settings.controllerKind === "mock" ? (
+        <div className="select-row">
+          <span>Mode</span>
+          <SegmentedControl<MockBehaviour>
+            value={settings.mockBehaviour}
+            options={[
+              ["chase-wave", "Chase"],
+              ["pulse", "Pulse"],
+              ["static-gradient", "Static"],
+            ]}
+            onChange={(value) => onUpdateSetting("mockBehaviour", value)}
+          />
+        </div>
+      ) : null}
+      {settings.controllerKind === "frequency-bands" ? (
+        <>
+          <div className="select-row">
+            <span>Scale</span>
+            <SegmentedControl<FrequencyScale>
+              value={settings.frequencyScale}
+              options={[
+                ["log", "Log"],
+                ["linear", "Linear"],
+              ]}
+              onChange={(value) => onUpdateSetting("frequencyScale", value)}
+            />
+          </div>
+          <NumberControl
+            label="Min Hz"
+            max={1_000}
+            min={20}
+            step={10}
+            value={settings.minFrequencyHz}
+            onChange={(value) => onUpdateSetting("minFrequencyHz", value)}
+          />
+          <NumberControl
+            label="Max Hz"
+            max={20_000}
+            min={1_000}
+            step={100}
+            value={settings.maxFrequencyHz}
+            onChange={(value) => onUpdateSetting("maxFrequencyHz", value)}
+          />
+          <NumberControl
+            label="Gain"
+            max={5}
+            min={0}
+            step={0.1}
+            value={settings.frequencyGain}
+            onChange={(value) => onUpdateSetting("frequencyGain", value)}
+          />
+          <NumberControl
+            label="Smooth"
+            max={0.95}
+            min={0}
+            step={0.01}
+            value={settings.frequencySmoothing}
+            onChange={(value) => onUpdateSetting("frequencySmoothing", value)}
+          />
+          <NumberControl
+            label="Floor"
+            max={0.5}
+            min={0}
+            step={0.01}
+            value={settings.frequencyFloor}
+            onChange={(value) => onUpdateSetting("frequencyFloor", value)}
+          />
+        </>
+      ) : null}
       {settings.controllerKind === "mutation-lamps" ? (
         <>
           <NumberControl
@@ -244,8 +334,8 @@ export const ControlPanel = ({
             <SegmentedControl
               value={settings.sparkHueMode}
               options={[
-                ["bounded-drift", "Drift"],
                 ["global", "Global"],
+                ["bounded-drift", "Drift"],
               ]}
               onChange={(value) => onUpdateSetting("sparkHueMode", value)}
             />
@@ -260,11 +350,19 @@ export const ControlPanel = ({
           />
           <NumberControl
             label="Base"
-            max={0.5}
+            max={1}
             min={0}
             step={0.01}
             value={settings.baseColourMutationRate}
             onChange={(value) => onUpdateSetting("baseColourMutationRate", value)}
+          />
+          <NumberControl
+            label="Delay"
+            max={30}
+            min={0}
+            step={1}
+            value={settings.decayDelayTicks}
+            onChange={(value) => onUpdateSetting("decayDelayTicks", value)}
           />
           <NumberControl
             label="Decay"
@@ -286,6 +384,18 @@ export const ControlPanel = ({
         </>
       ) : null}
     </section>
+
+    {settings.controllerKind === "frequency-bands" ? (
+      <AudioSourceControl
+        audioElementRef={audioElementRef}
+        audioError={audioError}
+        audioFileName={audioFileName}
+        audioUrl={audioUrl}
+        onAudioPlaybackStart={onAudioPlaybackStart}
+        onClearAudioFile={onClearAudioFile}
+        onSelectAudioFile={onSelectAudioFile}
+      />
+    ) : null}
 
     <section className="control-group">
       <h2>Theme</h2>
